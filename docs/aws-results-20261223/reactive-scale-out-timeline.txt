@@ -1,0 +1,4 @@
+03:48:50 desired/inservice 1 1 healthy 1
+03:55:03 desired/inservice 3 1 healthy 1
+03:55:14 desired/inservice 3 3 healthy 1
+03:57:04 desired/inservice 3 3 healthy 3

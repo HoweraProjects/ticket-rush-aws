@@ -1,0 +1,8 @@
+2026-12-23T04:13:37Z 實驗開始：graceful，節點 i-01ba4008f38c69302，ASG ticket-app-AutoScalingGroup-DU4s9dUzgHp0（desired 3、min 1）
+2026-12-23T04:13:38Z 移除前：ALB 健康 3 台；i-01ba4008f38c69302 狀態 healthy
+2026-12-23T04:13:39Z 已要求 Auto Scaling 終止並把 desired 減 1（縮容，不補新節點）
+2026-12-23T04:13:45Z desired 2、InService 2、ALB 健康 2；i-01ba4008f38c69302：draining
+2026-12-23T04:14:10Z desired 2、InService 2、ALB 健康 2；i-01ba4008f38c69302：已不在 target group
+2026-12-23T04:14:10Z 結束：i-01ba4008f38c69302 已移除，ALB 健康台數等於 desired
+
+接著確認：k6 的 technical_failures、展示控制台的對帳（應為 0）與事件時間線；下載控制台紀錄一併保存。

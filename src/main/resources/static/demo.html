@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>展示控制台｜搶票系統</title>
+  <link rel="stylesheet" href="/css/demo.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <div>
+      <h1>AWS 搶票系統 · 即時展示</h1>
+      <p class="sub">開賣瞬間的流量怎麼擋下來，以及怎麼證明一張票都沒有多賣</p>
+    </div>
+    <div class="top-side">
+      <span id="live" class="pill">連線中…</span>
+      <a class="link" href="/admin.html">管理頁</a>
+    </div>
+  </header>
+
+  <section id="replay-bar" class="replay-bar" hidden>
+    <div class="replay-head">
+      <strong>重播中（非即時資料）</strong>
+      <span id="replay-info" class="muted"></span>
+    </div>
+    <div class="replay-controls">
+      <button id="replay-play" class="btn" type="button">播放</button>
+      <label>速度
+        <select id="replay-speed">
+          <option value="1">1 倍</option>
+          <option value="5" selected>5 倍</option>
+          <option value="20">20 倍</option>
+        </select>
+      </label>
+      <input id="replay-slider" type="range" min="0" max="0" value="0" aria-label="重播時間">
+      <span id="replay-clock" class="clock"></span>
+      <button id="replay-exit" class="btn btn-quiet" type="button">回到即時</button>
+    </div>
+  </section>
+
+  <section class="flow" aria-label="系統架構即時狀態">
+    <div class="flow-step"><b>使用者</b><span>瀏覽器／k6 壓測</span></div>
+    <div class="flow-arrow" aria-hidden="true">→</div>
+    <div class="flow-step"><b>ALB</b><span>分流到每一台節點</span></div>
+    <div class="flow-arrow" aria-hidden="true">→</div>
+    <div class="flow-step"><b id="flow-nodes">應用節點 × –</b><span id="flow-nodes-sub">EC2 Auto Scaling 1～3 台</span></div>
+    <div class="flow-arrow" aria-hidden="true">→</div>
+    <div class="flow-step"><b>RDS PostgreSQL</b><span id="flow-db">對帳 –</span></div>
+  </section>
+
+  <section class="toolbar">
+    <label>觀察的活動 <select id="event-select"></select></label>
+    <label class="check"><input type="checkbox" id="follow-latest" checked> 自動切到最新建立的活動</label>
+    <span class="spacer"></span>
+    <button id="reset" class="btn" type="button">重新計數</button>
+    <button id="record-download" class="btn btn-quiet" type="button">下載紀錄</button>
+    <label class="btn btn-quiet file-btn">載入紀錄重播<input id="record-file" type="file" accept=".json,application/json"></label>
+  </section>
+  <p id="record-message" class="message-bad" hidden></p>
+  <p class="hint">每個展示步驟開始前按「重新計數」，下面的搶票數字就只算這一步（各節點所有活動合計）。對帳只看上面選的活動。頁面開著就持續記錄每一秒的狀態（最多 2 小時），可下載後重播。</p>
+
+  <section class="hero">
+    <article class="card hero-card">
+      <h2>保證一：不超賣</h2>
+      <div class="big" id="oversell-big">–</div>
+      <p class="caption" id="oversell-caption">每 3 秒用資料庫快照核對：容量 = 剩餘 + 保留中 + 已確認</p>
+      <div class="stackbar" id="inventory-bar"></div>
+      <div class="legend" id="inventory-legend"></div>
+    </article>
+    <article class="card hero-card">
+      <h2>保證二：流量擋在資料庫前</h2>
+      <div class="big" id="shield-big">–</div>
+      <p class="caption" id="shield-caption">不必寫入資料庫就回答的搶票請求比例</p>
+    </article>
+    <article class="card hero-card">
+      <h2>保證三：重送不會重複扣票</h2>
+      <div class="big" id="replay-big">–</div>
+      <p class="caption" id="replay-caption">同一把 Idempotency-Key 重送，只回傳原本那筆訂單</p>
+    </article>
+  </section>
+
+  <div class="cols">
+    <section class="card">
+      <div class="card-head">
+        <h2>每秒搶票結果</h2>
+        <span class="muted">最近 2 分鐘，所有節點加總，3 秒移動平均</span>
+      </div>
+      <div class="legend" id="chart-legend"></div>
+      <svg id="chart" class="chart" viewBox="0 0 720 220" role="img" aria-label="每秒搶票結果折線圖"></svg>
+    </section>
+    <section class="card">
+      <div class="card-head">
+        <h2>搶票請求延遲 P95（毫秒）</h2>
+        <span class="muted">各節點伺服器端、最近 10 秒，不含網路與 ALB</span>
+      </div>
+      <div class="legend" id="latency-legend"></div>
+      <svg id="latency-chart" class="chart" viewBox="0 0 720 220" role="img" aria-label="各節點搶票延遲 P95 折線圖"></svg>
+    </section>
+  </div>
+
+  <div class="cols">
+    <section class="card">
+      <h2>流量閘門：每一關回答了多少請求</h2>
+      <p class="muted">搶票請求依序經過下面幾關，越早回答，資料庫越輕鬆。429／503 是設計內的「請稍後用同一把 key 重試」，不是錯誤。</p>
+      <div id="gates" class="gates"></div>
+    </section>
+    <section class="card">
+      <div class="card-head">
+        <h2>Auto Scaling 與節點</h2>
+        <span class="muted" id="nodes-note"></span>
+      </div>
+      <div id="cluster" class="cluster"></div>
+      <p class="muted">ALB 把請求分給每一台；登入狀態存在資料庫，任何一台都能接手。超過 10 秒沒有回應的節點會變灰。</p>
+      <div id="nodes" class="nodes"></div>
+    </section>
+  </div>
+
+  <div class="cols">
+    <section class="card">
+      <div class="card-head">
+        <h2>事件時間線</h2>
+        <span class="muted">圖表上的虛線對應這裡的事件</span>
+      </div>
+      <ol id="timeline" class="timeline"></ol>
+    </section>
+    <section class="card">
+      <h2>付款與到期釋放</h2>
+      <div id="payments"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>展示流程</h2>
+    <p class="muted">點選目前進行到的步驟（會同時重新計數）。k6 腳本在 <code>load-test/</code> 以 <code>./run-k6.sh</code> 執行；節點實驗腳本在 <code>infra/scripts/</code>。</p>
+    <ol id="steps" class="steps">
+      <li><b>開賣尖峰</b><code>spike.js -e PEAK=50 -e HOLD=20s -e CAPACITY=500</code><span>開賣前的請求在閘門 ① 直接回答；賣完後由閘門 ⑤ 售完快取接手</span></li>
+      <li><b>50 人搶最後 1 張</b><code>demo-last-ticket.js</code><span>成功保留 1、售完 49，對帳差異 0</span></li>
+      <li><b>同一把 key 送 20 次</b><code>demo-retry.js</code><span>回播 19 次、分散在不同節點，只有 1 筆訂單</span></li>
+      <li><b>300 人搶 100 張</b><code>scarcity.js</code><span>許可滿了回 429，客戶端用原 key 重試；剛好賣出 100 張</span></li>
+      <li><b>開賣中節點故障</b><code>experiment-scale-in.sh abrupt（本機：docker compose stop）</code><span>那台變灰，其他節點繼續接單，Auto Scaling 補回；對帳仍為 0</span></li>
+      <li><b>開賣中優雅縮容</b><code>experiment-scale-in.sh graceful</code><span>先從 ALB 移除、處理完進行中的請求才關機；技術失敗應為 0</span></li>
+      <li><b>付款與到期</b><code>瀏覽器：搶票 → 付款／不付款</code><span>付款成功確認訂單；不付款的保留到期自動釋放</span></li>
+    </ol>
+  </section>
+
+  <p class="footer"><b>資料說明：</b>測試帳號、活動與訂單是合成資料（由 k6 或管理頁建立），付款走模擬金流；畫面上的數字全部來自實際執行中的系統，不是預先做好的動畫。重播時會在頂端標示「重播中」。</p>
+  <p class="footer">資料來源：各節點管理 API（每 0.5 秒）、資料庫對帳（每 3 秒）、Auto Scaling 與 ALB 健康狀態（每 5 秒，只在 AWS 上）。ALB 請求數與延遲、RDS 指標見
+    <a href="https://ap-northeast-1.console.aws.amazon.com/cloudwatch/home?region=ap-northeast-1#dashboards/dashboard/ticket-demo" target="_blank" rel="noopener">CloudWatch 儀表板</a>。</p>
+</main>
+<script src="/js/api.js"></script>
+<script src="/js/common.js"></script>
+<script src="/js/demo.js"></script>
+</body>
+</html>

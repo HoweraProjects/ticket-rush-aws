@@ -1,0 +1,19 @@
+# AWS 上的設定（user data 以 SPRING_PROFILES_ACTIVE=aws 啟動）
+server:
+  # ALB 終止 TLS 後以 X-Forwarded-Proto 告知原始協定，讓 session cookie 帶 Secure、轉址用 https
+  forward-headers-strategy: native
+
+demo:
+  aws:
+    # 展示控制台讀 Auto Scaling 與 ALB 健康狀態（執行個體角色需要對應的 Describe 權限）
+    cluster-info-enabled: true
+
+logging:
+  structured:
+    format:
+      # JSON 日誌送到 CloudWatch Logs，含 MDC 的 nodeId、requestId（規格書第 10 節）
+      console: ecs
+    ecs:
+      service:
+        # 每一行都帶節點（EC2 instance ID），包括請求以外的日誌
+        node-name: ${DEMO_NODE_ID:}

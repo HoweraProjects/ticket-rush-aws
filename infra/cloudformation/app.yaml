@@ -1,0 +1,455 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  ticket-app（規格書第 11 節）：ALB、listener、target group、launch template、ASG、target tracking、
+  IAM 角色與 CloudWatch 儀表板。每次實驗窗口建立，結束即刪。
+
+Parameters:
+  BaseStackName:
+    Type: String
+    Default: ticket-base
+  DataStackName:
+    Type: String
+    Default: ticket-data
+  Experiment:
+    Type: String
+    Default: dev
+    AllowedPattern: "^[A-Za-z0-9._-]{1,64}$"
+  ImageUri:
+    Type: String
+    AllowedPattern: "^[^@\\s]+@sha256:[a-f0-9]{64}$"
+    ConstraintDescription: 以 digest 指定映像（repository@sha256:...），同一實驗內版本才會一致
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues: [t3.small, t3.medium]
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+  MinSize:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 3
+  DesiredCapacity:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 3
+  MaxSize:
+    Type: Number
+    Default: 3
+    MinValue: 1
+    MaxValue: 3
+  TargetRequestsPerTarget:
+    Type: Number
+    Default: 2100
+    MinValue: 60
+    Description: >-
+      ALBRequestCountPerTarget 目標值（每台每分鐘請求數）。校準後以 R1 × 0.7 × 60 覆寫（規格書第 12.4 節）
+  SpringProfiles:
+    Type: String
+    Default: aws
+    AllowedValues: [aws, "aws,demo"]
+    Description: aws,demo 會把保留期限縮短為 2 分鐘（現場展示用）
+  AppBaseUrl:
+    Type: String
+    Default: http://localhost:8080
+    Description: >-
+      模擬金流送 webhook 的目標。ALB 仍限制來源 IP 時用 http://localhost:8080；對外開放後改為 ALB 網址
+  CertificateArn:
+    Type: String
+    Default: ""
+    Description: 有網域時由 deploy.sh 從 ticket-base 讀出；留空表示只開 HTTP 80
+  DomainName:
+    Type: String
+    Default: ""
+  HostedZoneId:
+    Type: String
+    Default: ""
+    Description: 有填就建立指向 ALB 的 Route 53 alias 紀錄
+
+Rules:
+  CertificateNeedsDomain:
+    Assertions:
+      - Assert: !Or
+          - !Equals [!Ref CertificateArn, ""]
+          - !Not [!Equals [!Ref DomainName, ""]]
+        AssertDescription: 有 CertificateArn 時必須同時提供 DomainName
+
+Conditions:
+  HasCertificate: !Not [!Equals [!Ref CertificateArn, ""]]
+  HasDnsRecord: !And
+    - !Not [!Equals [!Ref DomainName, ""]]
+    - !Not [!Equals [!Ref HostedZoneId, ""]]
+
+Resources:
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly"
+      Policies:
+        - PolicyName: ticket-demo-app
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadSecrets
+                Effect: Allow
+                Action: [ssm:GetParameter, ssm:GetParameters]
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ticket-demo/*"
+              - Sid: WriteAppLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: !Sub
+                  - "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${LogGroupName}:*"
+                  - LogGroupName:
+                      Fn::ImportValue: !Sub "${BaseStackName}-AppLogGroupName"
+              - Sid: PutAppMetrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: TicketDemo
+              # 展示控制台的 Auto Scaling 與 ALB 健康狀態（GET /api/admin/cluster）；Describe 類 API 不支援指定資源
+              - Sid: ReadClusterState
+                Effect: Allow
+                Action:
+                  - autoscaling:DescribeAutoScalingInstances
+                  - autoscaling:DescribeAutoScalingGroups
+                  - autoscaling:DescribeScalingActivities
+                  - elasticloadbalancing:DescribeTargetHealth
+                Resource: "*"
+      Tags:
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Ref LatestAmiId
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile:
+          Arn: !GetAtt InstanceProfile.Arn
+        SecurityGroupIds:
+          - Fn::ImportValue: !Sub "${BaseStackName}-AppSecurityGroupId"
+        # 維持 t3 預設的 Unlimited credit，避免壓測中被降速（費用記入實驗紀錄）
+        CreditSpecification:
+          CpuCredits: unlimited
+        # 強制 IMDSv2；hop limit 2 讓容器內的 CloudWatch 指標（模組 7）也能取得角色憑證
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required
+          HttpPutResponseHopLimit: 2
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - { Key: Name, Value: ticket-demo-app }
+              - { Key: Project, Value: ticket-demo }
+              - { Key: Experiment, Value: !Ref Experiment }
+          - ResourceType: volume
+            Tags:
+              - { Key: Name, Value: ticket-demo-app }
+              - { Key: Project, Value: ticket-demo }
+              - { Key: Experiment, Value: !Ref Experiment }
+        UserData:
+          Fn::Base64: !Sub
+            - |
+              #!/bin/bash
+              # 應用節點開機流程（規格書第 11.2 節）；紀錄在 /var/log/ticket-user-data.log
+              set -euo pipefail
+              exec > >(tee -a /var/log/ticket-user-data.log) 2>&1
+
+              REGION="${AWS::Region}"
+              IMAGE_URI="${ImageUri}"
+
+              dnf install -y docker
+              systemctl enable --now docker
+
+              TOKEN=$(curl -sS -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+              INSTANCE_ID=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+
+              aws ecr get-login-password --region "$REGION" \
+                | docker login --username AWS --password-stdin "$(echo "$IMAGE_URI" | cut -d/ -f1)"
+              pulled=0
+              for attempt in 1 2 3 4 5; do
+                if docker pull "$IMAGE_URI"; then pulled=1; break; fi
+                echo "docker pull failed (attempt $attempt), retrying"
+                sleep 5
+              done
+              [ "$pulled" = 1 ]
+
+              secret() {
+                aws ssm get-parameter --region "$REGION" --name "$1" --with-decryption --query Parameter.Value --output text
+              }
+              DB_PASSWORD=$(secret /ticket-demo/db-password)
+              WEBHOOK_SECRET=$(secret /ticket-demo/webhook-secret)
+              ADMIN_PASSWORD=$(secret /ticket-demo/admin-password)
+
+              # 機密寫進只有 root 可讀的 env 檔，不出現在 docker run 的命令列
+              install -d -m 700 /etc/ticket-demo
+              umask 077
+              cat > /etc/ticket-demo/app.env <<EOF
+              SPRING_PROFILES_ACTIVE=${SpringProfiles}
+              AWS_REGION=$REGION
+              DEMO_NODE_ID=$INSTANCE_ID
+              APP_VERSION=$(echo "$IMAGE_URI" | sed 's/.*@//' | cut -c1-19)
+              DB_URL=jdbc:postgresql://${DbEndpoint}:${DbPort}/${DbName}?sslmode=require
+              DB_USERNAME=${DbUsername}
+              DB_PASSWORD=$DB_PASSWORD
+              DEMO_WEBHOOK_SECRET=$WEBHOOK_SECRET
+              ADMIN_INITIAL_PASSWORD=$ADMIN_PASSWORD
+              DEMO_APP_BASE_URL=${AppBaseUrl}
+              EOF
+
+              # 容器記憶體上限 = 主機記憶體 - 400 MiB，留給 OS 與 Docker；JVM heap 取其 70%
+              MEM_MB=$(free -m | awk '/^Mem:/ {print $2}')
+              docker run -d --name ticket-app --restart=always \
+                -p 8080:8080 \
+                --memory "$((MEM_MB - 400))m" \
+                --stop-timeout 30 \
+                --env-file /etc/ticket-demo/app.env \
+                --log-driver awslogs \
+                --log-opt awslogs-region="$REGION" \
+                --log-opt awslogs-group="${LogGroupName}" \
+                --log-opt awslogs-stream="$INSTANCE_ID" \
+                --log-opt mode=non-blocking \
+                --log-opt max-buffer-size=4m \
+                "$IMAGE_URI"
+              echo "ticket-app started on $INSTANCE_ID"
+            - DbEndpoint:
+                Fn::ImportValue: !Sub "${DataStackName}-DbEndpoint"
+              DbPort:
+                Fn::ImportValue: !Sub "${DataStackName}-DbPort"
+              DbName:
+                Fn::ImportValue: !Sub "${DataStackName}-DbName"
+              DbUsername:
+                Fn::ImportValue: !Sub "${DataStackName}-DbUsername"
+              LogGroupName:
+                Fn::ImportValue: !Sub "${BaseStackName}-AppLogGroupName"
+
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Type: application
+      Scheme: internet-facing
+      IpAddressType: ipv4
+      Subnets:
+        - Fn::ImportValue: !Sub "${BaseStackName}-PublicSubnet1"
+        - Fn::ImportValue: !Sub "${BaseStackName}-PublicSubnet2"
+      SecurityGroups:
+        - Fn::ImportValue: !Sub "${BaseStackName}-AlbSecurityGroupId"
+      LoadBalancerAttributes:
+        - { Key: idle_timeout.timeout_seconds, Value: "60" }
+        - { Key: routing.http.drop_invalid_header_fields.enabled, Value: "true" }
+      Tags:
+        - { Key: Name, Value: ticket-demo }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId:
+        Fn::ImportValue: !Sub "${BaseStackName}-VpcId"
+      TargetType: instance
+      Protocol: HTTP
+      Port: 8080
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 10
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      Matcher:
+        HttpCode: "200"
+      TargetGroupAttributes:
+        - { Key: deregistration_delay.timeout_seconds, Value: "30" }
+        - { Key: stickiness.enabled, Value: "false" }
+      Tags:
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  # 有憑證時 80 轉址到 443；沒有時 80 直接轉給 target group
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Protocol: HTTP
+      Port: 80
+      DefaultActions: !If
+        - HasCertificate
+        - - Type: redirect
+            RedirectConfig:
+              Protocol: HTTPS
+              Port: "443"
+              StatusCode: HTTP_301
+        - - Type: forward
+            TargetGroupArn: !Ref TargetGroup
+
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Condition: HasCertificate
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Protocol: HTTPS
+      Port: 443
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates:
+        - CertificateArn: !Ref CertificateArn
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+
+  # DependsOn 不能指向不一定存在的資源，用這個空資源把「HTTPS listener 已建立」接成相依
+  ListenersReady:
+    Type: AWS::CloudFormation::WaitConditionHandle
+    Metadata:
+      HttpListener: !Ref HttpListener
+      HttpsListener: !If [HasCertificate, !Ref HttpsListener, ""]
+
+  DnsRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasDnsRecord
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt LoadBalancer.DNSName
+        HostedZoneId: !GetAtt LoadBalancer.CanonicalHostedZoneID
+
+  AutoScalingGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    DependsOn: ListenersReady
+    # prescale.sh 的排程動作會改 Min／Desired；更新 stack 時不要把它們重設回範本值
+    UpdatePolicy:
+      AutoScalingScheduledAction:
+        IgnoreUnmodifiedGroupSizeProperties: true
+    Properties:
+      VPCZoneIdentifier:
+        - Fn::ImportValue: !Sub "${BaseStackName}-PublicSubnet1"
+        - Fn::ImportValue: !Sub "${BaseStackName}-PublicSubnet2"
+      LaunchTemplate:
+        LaunchTemplateId: !Ref LaunchTemplate
+        Version: !GetAtt LaunchTemplate.LatestVersionNumber
+      MinSize: !Ref MinSize
+      DesiredCapacity: !Ref DesiredCapacity
+      MaxSize: !Ref MaxSize
+      TargetGroupARNs: [!Ref TargetGroup]
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 120
+      DefaultInstanceWarmup: 120
+      MetricsCollection:
+        - Granularity: 1Minute
+          Metrics:
+            - GroupInServiceInstances
+            - GroupDesiredCapacity
+            - GroupPendingInstances
+            - GroupTerminatingInstances
+      Tags:
+        - { Key: Project, Value: ticket-demo, PropagateAtLaunch: false }
+        - { Key: Experiment, Value: !Ref Experiment, PropagateAtLaunch: false }
+
+  RequestCountScalingPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    DependsOn: ListenersReady
+    Properties:
+      AutoScalingGroupName: !Ref AutoScalingGroup
+      PolicyType: TargetTrackingScaling
+      TargetTrackingConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ALBRequestCountPerTarget
+          ResourceLabel: !Join
+            - /
+            - - !GetAtt LoadBalancer.LoadBalancerFullName
+              - !GetAtt TargetGroup.TargetGroupFullName
+        TargetValue: !Ref TargetRequestsPerTarget
+
+  # 自訂指標（TicketDemo 命名空間）的圖表在模組 7 加入
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: ticket-demo
+      DashboardBody: !Sub
+        - |
+          {
+            "widgets": [
+              { "type": "metric", "x": 0, "y": 0, "width": 12, "height": 6,
+                "properties": { "title": "ALB 請求數（每分鐘）", "region": "${AWS::Region}", "view": "timeSeries", "period": 60,
+                  "metrics": [
+                    [ "AWS/ApplicationELB", "RequestCount", "LoadBalancer", "${LoadBalancer.LoadBalancerFullName}", { "stat": "Sum", "label": "全部" } ],
+                    [ ".", "HTTPCode_Target_4XX_Count", ".", ".", { "stat": "Sum", "label": "應用 4xx（含 429）" } ],
+                    [ ".", "HTTPCode_Target_5XX_Count", ".", ".", { "stat": "Sum", "label": "應用 5xx" } ],
+                    [ ".", "HTTPCode_ELB_5XX_Count", ".", ".", { "stat": "Sum", "label": "ALB 5xx" } ]
+                  ] } },
+              { "type": "metric", "x": 12, "y": 0, "width": 12, "height": 6,
+                "properties": { "title": "TargetResponseTime（秒）", "region": "${AWS::Region}", "view": "timeSeries", "period": 60,
+                  "metrics": [
+                    [ "AWS/ApplicationELB", "TargetResponseTime", "LoadBalancer", "${LoadBalancer.LoadBalancerFullName}", { "stat": "p95", "label": "p95" } ],
+                    [ "...", { "stat": "p50", "label": "p50" } ]
+                  ] } },
+              { "type": "metric", "x": 0, "y": 6, "width": 12, "height": 6,
+                "properties": { "title": "每台請求數（擴縮依據）", "region": "${AWS::Region}", "view": "timeSeries", "period": 60,
+                  "metrics": [
+                    [ "AWS/ApplicationELB", "RequestCountPerTarget", "TargetGroup", "${TargetGroup.TargetGroupFullName}", { "stat": "Sum", "label": "每台每分鐘" } ]
+                  ],
+                  "annotations": { "horizontal": [ { "label": "目標值", "value": ${TargetRequestsPerTarget} } ] } } },
+              { "type": "metric", "x": 12, "y": 6, "width": 12, "height": 6,
+                "properties": { "title": "節點數", "region": "${AWS::Region}", "view": "timeSeries", "period": 60,
+                  "metrics": [
+                    [ "AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", "${TargetGroup.TargetGroupFullName}", "LoadBalancer", "${LoadBalancer.LoadBalancerFullName}", { "stat": "Minimum", "label": "健康 target" } ],
+                    [ "AWS/AutoScaling", "GroupInServiceInstances", "AutoScalingGroupName", "${AutoScalingGroup}", { "stat": "Average", "label": "ASG InService" } ],
+                    [ ".", "GroupDesiredCapacity", ".", ".", { "stat": "Average", "label": "ASG Desired" } ]
+                  ] } },
+              { "type": "metric", "x": 0, "y": 12, "width": 12, "height": 6,
+                "properties": { "title": "CPU（%）", "region": "${AWS::Region}", "view": "timeSeries", "period": 60,
+                  "metrics": [
+                    [ "AWS/EC2", "CPUUtilization", "AutoScalingGroupName", "${AutoScalingGroup}", { "stat": "Average", "label": "應用節點平均" } ],
+                    [ "AWS/RDS", "CPUUtilization", "DBInstanceIdentifier", "${DbInstanceId}", { "stat": "Average", "label": "RDS" } ]
+                  ] } },
+              { "type": "metric", "x": 12, "y": 12, "width": 12, "height": 6,
+                "properties": { "title": "RDS 連線數", "region": "${AWS::Region}", "view": "timeSeries", "period": 60,
+                  "metrics": [
+                    [ "AWS/RDS", "DatabaseConnections", "DBInstanceIdentifier", "${DbInstanceId}", { "stat": "Maximum" } ]
+                  ] } }
+            ]
+          }
+        - DbInstanceId:
+            Fn::ImportValue: !Sub "${DataStackName}-DbInstanceId"
+
+Outputs:
+  AppUrl:
+    Description: 對外網址
+    Value: !If
+      - HasCertificate
+      - !Sub "https://${DomainName}"
+      - !Sub "http://${LoadBalancer.DNSName}"
+    Export: { Name: !Sub "${AWS::StackName}-AppUrl" }
+  LoadBalancerDnsName:
+    Value: !GetAtt LoadBalancer.DNSName
+  LoadBalancerFullName:
+    Value: !GetAtt LoadBalancer.LoadBalancerFullName
+  TargetGroupArn:
+    Value: !Ref TargetGroup
+  TargetGroupFullName:
+    Value: !GetAtt TargetGroup.TargetGroupFullName
+  AutoScalingGroupName:
+    Value: !Ref AutoScalingGroup
+  ImageUri:
+    Value: !Ref ImageUri
+  DashboardName:
+    Value: !Ref Dashboard

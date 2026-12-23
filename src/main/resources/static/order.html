@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>訂單｜搶票系統</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <header id="app-header"></header>
+  <main>
+    <section class="card">
+      <div class="row">
+        <h1 id="order-title">訂單</h1>
+        <span class="spacer"></span>
+        <span id="order-status"></span>
+      </div>
+      <p class="muted" id="order-meta"></p>
+      <div id="order-hold"></div>
+      <p id="message" hidden></p>
+      <div id="order-actions"></div>
+    </section>
+    <section class="card">
+      <h2>付款紀錄</h2>
+      <div class="table-wrap" id="payments"></div>
+    </section>
+    <p class="meta">節點：<span id="node-id">-</span></p>
+  </main>
+  <script src="/js/api.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/order.js"></script>
+</body>
+</html>

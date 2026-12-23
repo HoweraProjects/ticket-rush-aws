@@ -1,0 +1,214 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  ticket-loadgen（規格書第 11 節）：一台 t3.small 負載生成器，以 Docker 的 grafana/k6 執行 load-test/ 的腳本。
+  只在正式壓測時存在；連線一律用 SSM Session Manager。
+
+Parameters:
+  BaseStackName:
+    Type: String
+    Default: ticket-base
+  AppStackName:
+    Type: String
+    Default: ticket-app
+  Experiment:
+    Type: String
+    Default: dev
+    AllowedPattern: "^[A-Za-z0-9._-]{1,64}$"
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues: [t3.small, t3.medium]
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+  K6Image:
+    Type: String
+    Default: grafana/k6:2.3.0
+  AllowAlbAccess:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      ALB 仍限制來源 IP 時，把本機的公有 IP 加進 ALB 安全群組（刪除本 stack 時一併移除）
+
+Conditions:
+  AddAlbRules: !Equals [!Ref AllowAlbAccess, "true"]
+
+Resources:
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+      Policies:
+        - PolicyName: ticket-demo-loadgen
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListResults
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource:
+                  Fn::ImportValue: !Sub "${BaseStackName}-ResultsBucketArn"
+              - Sid: ReadScriptsWriteResults
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub
+                  - "${BucketArn}/*"
+                  - BucketArn:
+                      Fn::ImportValue: !Sub "${BaseStackName}-ResultsBucketArn"
+              - Sid: ReadLoadTestSecrets
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ticket-demo/admin-password"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ticket-demo/load-user-password"
+      Tags:
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref InstanceProfile
+      SubnetId:
+        Fn::ImportValue: !Sub "${BaseStackName}-PublicSubnet1"
+      SecurityGroupIds:
+        - Fn::ImportValue: !Sub "${BaseStackName}-LoadgenSecurityGroupId"
+      CreditSpecification:
+        CPUCredits: unlimited
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+      # k6 的原始 JSON 結果可能很大，根磁碟加到 16 GiB
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 16
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      PropagateTagsToVolumeOnCreation: true
+      Tags:
+        - { Key: Name, Value: ticket-demo-loadgen }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            # 負載生成器開機流程；紀錄在 /var/log/ticket-user-data.log
+            set -euo pipefail
+            exec > >(tee -a /var/log/ticket-user-data.log) 2>&1
+
+            dnf install -y docker nodejs
+            systemctl enable --now docker
+            docker pull "${K6Image}"
+
+            # 壓測腳本由 deploy.sh loadgen 事先上傳到 S3
+            cat > /usr/local/bin/ticket-sync-scripts <<'EOF'
+            #!/bin/bash
+            set -euo pipefail
+            mkdir -p /opt/load-test
+            aws s3 sync "s3://${ResultsBucket}/load-test/" /opt/load-test/ --region "${AWS::Region}" --exclude 'results/*'
+            chmod +x /opt/load-test/*.sh
+            EOF
+            cat > /usr/local/bin/ticket-upload-results <<'EOF'
+            #!/bin/bash
+            # 把 /opt/load-test/results 上傳到 S3；本機以 infra/scripts/fetch-results.sh 下載
+            set -euo pipefail
+            aws s3 sync /opt/load-test/results/ "s3://${ResultsBucket}/results/" --region "${AWS::Region}" --exclude '.gitignore'
+            EOF
+            chmod 755 /usr/local/bin/ticket-sync-scripts /usr/local/bin/ticket-upload-results
+            /usr/local/bin/ticket-sync-scripts
+
+            # 登入（sudo -i）時帶入壓測需要的環境變數；密碼每次從 Parameter Store 讀，不寫入磁碟
+            cat > /etc/profile.d/ticket-demo.sh <<'EOF'
+            export AWS_REGION="${AWS::Region}"
+            export BASE_URL="${AppUrl}"
+            export K6_IMAGE="${K6Image}"
+            ticket_secret() {
+              aws ssm get-parameter --region "$AWS_REGION" --name "$1" --with-decryption --query Parameter.Value --output text
+            }
+            ADMIN_PASSWORD="$(ticket_secret /ticket-demo/admin-password)" && export ADMIN_PASSWORD
+            USER_PASSWORD="$(ticket_secret /ticket-demo/load-user-password)" && export USER_PASSWORD
+            EOF
+            echo "loadgen ready"
+          - ResultsBucket:
+              Fn::ImportValue: !Sub "${BaseStackName}-ResultsBucketName"
+            AppUrl:
+              Fn::ImportValue: !Sub "${AppStackName}-AppUrl"
+
+  # ALB 是公網入口，本機經公有 IP 連入，所以以 IP 而非安全群組放行
+  AlbHttpFromLoadgen:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: AddAlbRules
+    Properties:
+      GroupId:
+        Fn::ImportValue: !Sub "${BaseStackName}-AlbSecurityGroupId"
+      IpProtocol: tcp
+      FromPort: 80
+      ToPort: 80
+      CidrIp: !Sub "${Instance.PublicIp}/32"
+      Description: ticket-loadgen
+
+  AlbHttpsFromLoadgen:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: AddAlbRules
+    Properties:
+      GroupId:
+        Fn::ImportValue: !Sub "${BaseStackName}-AlbSecurityGroupId"
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      CidrIp: !Sub "${Instance.PublicIp}/32"
+      Description: ticket-loadgen
+
+  # 確認壓測機本身不是瓶頸（討論彙整 U-07）：CPU 長時間超過 70% 時，該次結果要標註或改用較大的型號
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: ticket-demo-loadgen
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            { "type": "metric", "x": 0, "y": 0, "width": 12, "height": 6,
+              "properties": { "title": "壓測機 CPU（%）", "region": "${AWS::Region}", "view": "timeSeries", "period": 60,
+                "metrics": [
+                  [ "AWS/EC2", "CPUUtilization", "InstanceId", "${Instance}", { "stat": "Maximum", "label": "最大" } ],
+                  [ "...", { "stat": "Average", "label": "平均" } ]
+                ],
+                "annotations": { "horizontal": [ { "label": "70%", "value": 70 } ] } } },
+            { "type": "metric", "x": 12, "y": 0, "width": 12, "height": 6,
+              "properties": { "title": "壓測機網路與 CPU credit", "region": "${AWS::Region}", "view": "timeSeries", "period": 60,
+                "metrics": [
+                  [ "AWS/EC2", "NetworkOut", "InstanceId", "${Instance}", { "stat": "Sum", "label": "送出位元組" } ],
+                  [ ".", "CPUCreditBalance", ".", ".", { "stat": "Average", "label": "CPU credit 餘額", "yAxis": "right" } ]
+                ] } }
+          ]
+        }
+
+Outputs:
+  InstanceId:
+    Value: !Ref Instance
+  DashboardName:
+    Value: !Ref Dashboard
+  PublicIp:
+    Value: !GetAtt Instance.PublicIp
+  Connect:
+    Description: 以 Session Manager 連線後執行 sudo -i
+    Value: !Sub "aws ssm start-session --region ${AWS::Region} --target ${Instance}"

@@ -1,0 +1,12 @@
+target/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+*.log
+infra/.state/
+
+# 實驗與掃描紀錄含帳號資訊，不進版控
+infra/experiment-records/
+infra/scan-results/
+load-test/results/

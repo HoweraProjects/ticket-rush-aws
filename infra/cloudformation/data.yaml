@@ -1,0 +1,94 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  ticket-data（規格書第 11 節）：RDS PostgreSQL 18 與 DB subnet group。需要 DB 時建立，實驗告一段落即刪；
+  刪除時不留快照。
+
+Parameters:
+  BaseStackName:
+    Type: String
+    Default: ticket-base
+  Experiment:
+    Type: String
+    Default: dev
+    AllowedPattern: "^[A-Za-z0-9._-]{1,64}$"
+  DbInstanceClass:
+    Type: String
+    Default: db.t4g.micro
+    AllowedValues: [db.t4g.micro, db.t4g.small]
+    Description: db.t4g.micro 不支援 PostgreSQL 18 時改用 db.t4g.small（deploy.sh 會先檢查）
+  EngineVersion:
+    Type: String
+    Default: "18"
+    Description: 只填主版本時由 RDS 選該版的預設小版本；deploy.sh 會查出實際值並帶入
+  DbName:
+    Type: String
+    Default: ticket
+    AllowedPattern: "^[a-z][a-z0-9_]{0,30}$"
+  DbUsername:
+    Type: String
+    Default: ticket
+    AllowedPattern: "^[a-z][a-z0-9_]{0,15}$"
+    Description: 主帳號（課程版應用直接使用）；密碼來自 SecureString /ticket-demo/db-password
+
+Resources:
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: ticket-demo private subnets
+      SubnetIds:
+        - Fn::ImportValue: !Sub "${BaseStackName}-PrivateSubnet1"
+        - Fn::ImportValue: !Sub "${BaseStackName}-PrivateSubnet2"
+      Tags:
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  # CloudFormation 對 RDS 的預設是刪除時留快照，快照會持續計費，所以明確設為 Delete
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      Engine: postgres
+      EngineVersion: !Ref EngineVersion
+      AutoMinorVersionUpgrade: false
+      DBInstanceClass: !Ref DbInstanceClass
+      AllocatedStorage: "20"
+      StorageType: gp3
+      StorageEncrypted: true
+      MultiAZ: false
+      PubliclyAccessible: false
+      DBName: !Ref DbName
+      MasterUsername: !Ref DbUsername
+      MasterUserPassword: "{{resolve:ssm-secure:/ticket-demo/db-password}}"
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      VPCSecurityGroups:
+        - Fn::ImportValue: !Sub "${BaseStackName}-DbSecurityGroupId"
+      BackupRetentionPeriod: 1
+      DeleteAutomatedBackups: true
+      DeletionProtection: false
+      CopyTagsToSnapshot: true
+      EnablePerformanceInsights: false
+      MonitoringInterval: 0
+      Tags:
+        - { Key: Name, Value: ticket-demo-db }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+Outputs:
+  DbEndpoint:
+    Value: !GetAtt Database.Endpoint.Address
+    Export: { Name: !Sub "${AWS::StackName}-DbEndpoint" }
+  DbPort:
+    Value: !GetAtt Database.Endpoint.Port
+    Export: { Name: !Sub "${AWS::StackName}-DbPort" }
+  DbName:
+    Value: !Ref DbName
+    Export: { Name: !Sub "${AWS::StackName}-DbName" }
+  DbUsername:
+    Value: !Ref DbUsername
+    Export: { Name: !Sub "${AWS::StackName}-DbUsername" }
+  DbInstanceId:
+    Value: !Ref Database
+    Export: { Name: !Sub "${AWS::StackName}-DbInstanceId" }
+  EngineVersion:
+    Value: !Ref EngineVersion

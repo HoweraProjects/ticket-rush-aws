@@ -1,0 +1,24 @@
+demo:
+  node-id: test-node
+  admin:
+    initial-password: admin-pass-123
+  security:
+    # 測試登入大量帳號，降低 BCrypt 強度加快速度；正式環境維持 10
+    bcrypt-strength: 4
+  cache:
+    ticket-type-ttl: 1s
+    sold-out-ttl: 1s
+  # 測試裡由程式呼叫 runOnce()，避免背景工作打亂時序；跨節點的自動執行另有測試
+  expiry:
+    enabled: false
+  webhook:
+    secret: test-webhook-secret
+  sim-provider:
+    retry-delays: 100ms,200ms,400ms
+  fault-injection:
+    enabled: true
+
+logging:
+  level:
+    org.testcontainers: INFO
+    org.springframework.security: INFO

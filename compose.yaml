@@ -1,0 +1,15 @@
+# 本機開發用資料庫：docker compose up -d
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: ticket
+      POSTGRES_USER: ticket
+      POSTGRES_PASSWORD: ticket
+    ports:
+      - "5432:5432"
+    volumes:
+      - ticket-pg:/var/lib/postgresql
+
+volumes:
+  ticket-pg:

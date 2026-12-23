@@ -1,0 +1,6 @@
+# cfn-lint（2026-10-22 14:54 +0800）
+cfn-lint 1.58.0
+cloudformation/app.yaml: 0 個問題
+cloudformation/base.yaml: 0 個問題
+cloudformation/data.yaml: 0 個問題
+cloudformation/loadgen.yaml: 0 個問題

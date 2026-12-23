@@ -1,0 +1,58 @@
+# 本機多節點演練環境（不需要 AWS）：PostgreSQL＋兩個應用節點＋nginx（代替 ALB），對外 http://localhost:8080
+# 先建置映像：infra/scripts/build-push.sh --local
+# 啟動：     ADMIN_INITIAL_PASSWORD=… docker compose -f compose.cluster.yaml up -d
+# 節點故障： docker compose -f compose.cluster.yaml kill app-b      （直接中斷）
+# 優雅關閉： docker compose -f compose.cluster.yaml stop app-b      （SIGTERM，處理完進行中的請求）
+# 恢復：     docker compose -f compose.cluster.yaml start app-b
+# 清除：     docker compose -f compose.cluster.yaml down -v
+name: ticket-cluster
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: ticket
+      POSTGRES_USER: ticket
+      POSTGRES_PASSWORD: ticket
+    volumes:
+      - cluster-pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "ticket", "-d", "ticket"]
+      interval: 2s
+      retries: 30
+
+  app-a: &app
+    image: ticket-demo:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: &app-env
+      DEMO_NODE_ID: app-a
+      DB_URL: jdbc:postgresql://postgres:5432/ticket
+      DB_USERNAME: ticket
+      DB_PASSWORD: ticket
+      # 只在第一次 up 時需要（資料庫還沒有管理者時才建立）；stop／kill／start／down 不必再設
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-}
+    # 與 AWS 上的 docker run 一致：記憶體上限、30 秒內優雅關閉
+    mem_limit: 1500m
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  app-b:
+    <<: *app
+    environment:
+      <<: *app-env
+      DEMO_NODE_ID: app-b
+
+  lb:
+    image: nginx:1.27-alpine
+    depends_on:
+      - app-a
+      - app-b
+    ports:
+      - "8080:80"
+    volumes:
+      - ./infra/local-cluster/nginx.conf:/etc/nginx/nginx.conf:ro
+
+volumes:
+  cluster-pg:

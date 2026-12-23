@@ -1,0 +1,13 @@
+# 前端腳本語法（node --check，2026-10-22 14:54 +0800）
+v24.22.0
+admin.js: OK
+api.js: OK
+common.js: OK
+demo.js: OK
+event.js: OK
+events.js: OK
+login.js: OK
+my-orders.js: OK
+order.js: OK
+sim-pay.js: OK
+共 10 支通過

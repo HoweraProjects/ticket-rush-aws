@@ -1,0 +1,376 @@
+:root {
+  --bg: #f5f6f8;
+  --fg: #1f2328;
+  --card: #ffffff;
+  --muted: #656d76;
+  --line: #d8dee4;
+  --accent: #0969da;
+  --accent-dark: #0550ae;
+  --ok: #1a7f37;
+  --ok-bg: #dafbe1;
+  --warn: #9a6700;
+  --warn-bg: #fff8c5;
+  --bad: #cf222e;
+  --bad-bg: #ffebe9;
+  --info-bg: #ddf4ff;
+  --radius: 8px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  line-height: 1.5;
+}
+
+a {
+  color: var(--accent);
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0 0 8px;
+}
+
+h2 {
+  font-size: 1.15rem;
+  margin: 0 0 12px;
+}
+
+/* 導覽列 */
+#app-header {
+  background: #24292f;
+  color: #fff;
+}
+
+.header-inner {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.brand {
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+#app-header nav {
+  display: flex;
+  gap: 14px;
+  flex: 1;
+}
+
+#app-header nav a {
+  color: #d0d7de;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+#app-header nav a:hover {
+  color: #fff;
+}
+
+.header-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.header-user .btn-quiet {
+  color: #fff;
+  border-color: #57606a;
+}
+
+/* 版面 */
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 20px 16px 40px;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.card-narrow {
+  max-width: 420px;
+  margin: 48px auto;
+}
+
+.grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.meta {
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: center;
+  margin-top: 24px;
+}
+
+/* 表單與按鈕 */
+label {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 0.95rem;
+}
+
+input,
+select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  font-size: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+input[type="checkbox"] {
+  display: inline;
+  width: auto;
+  margin: 0 6px 0 0;
+}
+
+.inline-fields {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 2fr 1fr 1fr auto;
+  align-items: end;
+}
+
+.btn {
+  display: inline-block;
+  padding: 8px 16px;
+  font-size: 1rem;
+  color: #fff;
+  background: var(--accent);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--accent-dark);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-big {
+  width: 100%;
+  padding: 12px;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.btn-quiet {
+  color: var(--fg);
+  background: transparent;
+  border-color: var(--line);
+}
+
+.btn-quiet:hover:not(:disabled) {
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.btn-ok {
+  background: var(--ok);
+}
+
+.btn-bad {
+  background: var(--bad);
+}
+
+.btn-small {
+  padding: 4px 10px;
+  font-size: 0.85rem;
+}
+
+/* 訊息與標籤 */
+.message {
+  padding: 10px 12px;
+  border-radius: 6px;
+  margin: 10px 0;
+}
+
+.message-info {
+  background: var(--info-bg);
+}
+
+.message-ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.message-warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.message-bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: #eaeef2;
+  color: var(--fg);
+}
+
+.badge-held,
+.badge-pending {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.badge-confirmed,
+.badge-succeeded,
+.badge-published,
+.badge-refunded {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.badge-expired,
+.badge-closed {
+  background: #eaeef2;
+  color: var(--muted);
+}
+
+.badge-failed,
+.badge-refund_required {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+/* 票種與倒數 */
+.ticket {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.price {
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+.countdown {
+  font-size: 2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 表格 */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+pre {
+  background: #f6f8fa;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px;
+  overflow-x: auto;
+  font-size: 0.85rem;
+}
+
+/* 模擬金流頁：刻意做成另一個網站的樣子 */
+.simpay {
+  background: #1b1f3b;
+  min-height: 100vh;
+}
+
+.simpay .card {
+  border: 0;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.simpay-brand {
+  color: #fff;
+  text-align: center;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding-top: 32px;
+}
+
+@media (max-width: 600px) {
+  /* 手機上：第一行品牌與使用者，第二行導覽連結 */
+  .brand {
+    flex: 1;
+  }
+
+  #app-header nav {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .inline-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .countdown {
+    font-size: 1.6rem;
+  }
+}

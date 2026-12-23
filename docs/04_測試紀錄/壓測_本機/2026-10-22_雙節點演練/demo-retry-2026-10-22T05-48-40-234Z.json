@@ -1,0 +1,294 @@
+{
+  "options": {
+    "summaryTrendStats": [
+      "avg",
+      "min",
+      "med",
+      "max",
+      "p(90)",
+      "p(95)"
+    ],
+    "summaryTimeUnit": "",
+    "noColor": false
+  },
+  "state": {
+    "isStdOutTTY": false,
+    "isStdErrTTY": false,
+    "testRunDurationMs": 831.845844
+  },
+  "metrics": {
+    "iteration_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "med": 411.834214,
+        "max": 411.834214,
+        "p(90)": 411.834214,
+        "p(95)": 411.834214,
+        "avg": 411.834214,
+        "min": 411.834214
+      }
+    },
+    "checks": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "rate": 1,
+        "passes": 4,
+        "fails": 0
+      },
+      "thresholds": {
+        "rate==1": {
+          "ok": true
+        }
+      }
+    },
+    "http_req_tls_handshaking": {
+      "values": {
+        "min": 0,
+        "med": 0,
+        "max": 0,
+        "p(90)": 0,
+        "p(95)": 0,
+        "avg": 0
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "http_req_receiving": {
+      "values": {
+        "avg": 1.2725996428571427,
+        "min": 0.080628,
+        "med": 1.2963955,
+        "max": 6.503755,
+        "p(90)": 1.6777326000000001,
+        "p(95)": 1.734573
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "http_req_failed": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "rate": 0,
+        "passes": 0,
+        "fails": 28
+      }
+    },
+    "http_reqs": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 28,
+        "rate": 33.66008281697925
+      }
+    },
+    "reserve_result_replay": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "rate": 22.840770482950205,
+        "count": 19
+      }
+    },
+    "reserve_held_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 31.923207,
+        "min": 31.923207,
+        "med": 31.923207,
+        "max": 31.923207,
+        "p(90)": 31.923207,
+        "p(95)": 31.923207
+      }
+    },
+    "iterations": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 1,
+        "rate": 1.202145814892116
+      }
+    },
+    "technical_failures": {
+      "thresholds": {
+        "rate<0.01": {
+          "ok": true
+        }
+      },
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "passes": 0,
+        "fails": 20,
+        "rate": 0
+      }
+    },
+    "http_req_sending": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(95)": 0.062095999999999964,
+        "avg": 0.03719310714285714,
+        "min": 0.029259,
+        "med": 0.0333095,
+        "max": 0.092256,
+        "p(90)": 0.0437262
+      }
+    },
+    "node_hits": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 20,
+        "rate": 24.04291629784232
+      }
+    },
+    "http_req_blocked": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(90)": 0.30271950000000064,
+        "p(95)": 1.0765060499999999,
+        "avg": 0.23906742857142851,
+        "min": 0.002668,
+        "med": 0.00324,
+        "max": 4.493568
+      }
+    },
+    "data_sent": {
+      "contains": "data",
+      "values": {
+        "count": 10511,
+        "rate": 12635.754660331033
+      },
+      "type": "counter"
+    },
+    "data_received": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 15975,
+        "rate": 19204.279392901553
+      }
+    },
+    "http_req_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(95)": 137.30794805,
+        "avg": 29.207101357142843,
+        "min": 3.006989,
+        "med": 11.3501435,
+        "max": 201.042269,
+        "p(90)": 79.86643160000006
+      }
+    },
+    "http_req_duration{expected_response:true}": {
+      "values": {
+        "avg": 29.207101357142843,
+        "min": 3.006989,
+        "med": 11.3501435,
+        "max": 201.042269,
+        "p(90)": 79.86643160000006,
+        "p(95)": 137.30794805
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "http_req_waiting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "max": 200.870052,
+        "p(90)": 79.31337240000005,
+        "p(95)": 136.67934465,
+        "avg": 27.89730860714286,
+        "min": 2.879566,
+        "med": 9.423110000000001
+      }
+    },
+    "admission_rejects": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "rate": 0,
+        "passes": 0,
+        "fails": 20
+      }
+    },
+    "reserve_result_held": {
+      "contains": "default",
+      "values": {
+        "count": 1,
+        "rate": 1.202145814892116
+      },
+      "type": "counter"
+    },
+    "http_req_connecting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "med": 0,
+        "max": 1.060466,
+        "p(90)": 0.27282180000000067,
+        "p(95)": 0.9976837999999998,
+        "avg": 0.10768178571428573,
+        "min": 0
+      }
+    }
+  },
+  "setup_data": {
+    "eventId": 6,
+    "ticketTypeIds": [
+      6
+    ]
+  },
+  "root_group": {
+    "name": "",
+    "path": "",
+    "id": "d41d8cd98f00b204e9800998ecf8427e",
+    "groups": [
+      {
+        "path": "::teardown",
+        "id": "a8a9942382e8ffe2e56ef29e664b8229",
+        "groups": [],
+        "checks": [
+            {
+              "path": "::teardown::對帳一致（ok=true）",
+              "id": "1501845dda3414068926906ba667d0a6",
+              "passes": 1,
+              "fails": 0,
+              "name": "對帳一致（ok=true）"
+            },
+            {
+              "name": "只扣了一張",
+              "path": "::teardown::只扣了一張",
+              "id": "6b4ae7e2b4c239c63f000282391c3e02",
+              "passes": 1,
+              "fails": 0
+            }
+          ],
+        "name": "teardown"
+      }
+    ],
+    "checks": [
+      {
+        "name": "第一次 201、其餘都是 200 回播",
+        "path": "::第一次 201、其餘都是 200 回播",
+        "id": "7f93bddeeb1f385199656a87e497e52e",
+        "passes": 1,
+        "fails": 0
+      },
+      {
+        "fails": 0,
+        "name": "只有一筆訂單",
+        "path": "::只有一筆訂單",
+        "id": "a2d80bdeae04c24ba15b83e0ca9abf3e",
+        "passes": 1
+      }
+    ]
+  }
+}

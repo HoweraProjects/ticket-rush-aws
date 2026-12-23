@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>活動詳情｜搶票系統</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <header id="app-header"></header>
+  <main>
+    <section class="card" id="event-info">
+      <h1 id="event-name">載入中…</h1>
+      <p class="muted" id="event-meta"></p>
+      <div id="sale-status"></div>
+    </section>
+    <p id="message" hidden></p>
+    <div id="ticket-types" class="grid"></div>
+    <p class="muted">剩餘數量僅供參考，是否取得保留以送出後的結果為準。取得保留後請在期限內付款。</p>
+    <p class="meta">節點：<span id="node-id">-</span></p>
+  </main>
+  <script src="/js/api.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/event.js"></script>
+</body>
+</html>

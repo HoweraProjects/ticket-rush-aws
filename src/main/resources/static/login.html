@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登入｜搶票系統</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <main>
+    <div class="card card-narrow">
+      <h1>搶票系統</h1>
+      <p class="muted">請用課程提供的測試帳號登入。</p>
+      <form id="login-form">
+        <label>帳號 <input name="username" autocomplete="username" required></label>
+        <label>密碼 <input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit" class="btn btn-big">登入</button>
+      </form>
+      <p id="message" hidden></p>
+    </div>
+    <p class="meta">節點：<span id="node-id">-</span></p>
+  </main>
+  <script src="/js/api.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/login.js"></script>
+</body>
+</html>

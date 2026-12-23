@@ -1,0 +1,45 @@
+# 映像建置（docker buildx build --platform linux/amd64，推送到 ECR 用的版本）
+#1 [internal] load build definition from Dockerfile
+#1 DONE 0.0s
+#2 [internal] load metadata for docker.io/library/eclipse-temurin:21-jre
+#2 DONE 1.3s
+#3 [internal] load .dockerignore
+#3 DONE 0.0s
+#4 [1/4] FROM docker.io/library/eclipse-temurin:21-jre@sha256:227118764cccd3c3294617061aaa93a08309c63a395eefa83e6b35032992ea99
+#4 DONE 0.0s
+#5 [internal] load build context
+#5 DONE 3.1s
+#6 [2/4] RUN groupadd --system app && useradd --system --gid app --no-create-home app
+#7 [3/4] WORKDIR /app
+#8 [4/4] COPY target/ticket-demo-*.jar /app/app.jar
+#8 DONE 1.6s
+#9 naming to docker.io/library/ticket-demo:handover-check done
+#9 DONE 1.7s
+arch=amd64 os=linux size=534583255 user=app entrypoint=["java","-XX:MaxRAMPercentage=70","-jar","/app/app.jar"]
+
+# 映像建置（linux/arm64，Apple 晶片本機演練用的版本）
+#1 [internal] load build definition from Dockerfile
+#1 DONE 0.0s
+#2 [internal] load metadata for docker.io/library/eclipse-temurin:21-jre
+#2 DONE 0.9s
+#3 [internal] load .dockerignore
+#3 DONE 0.0s
+#4 [internal] load build context
+#4 DONE 0.0s
+#5 [1/4] FROM docker.io/library/eclipse-temurin:21-jre@sha256:227118764cccd3c3294617061aaa93a08309c63a395eefa83e6b35032992ea99
+#5 DONE 0.1s
+#5 [1/4] FROM docker.io/library/eclipse-temurin:21-jre@sha256:227118764cccd3c3294617061aaa93a08309c63a395eefa83e6b35032992ea99
+#5 DONE 12.1s
+#5 [1/4] FROM docker.io/library/eclipse-temurin:21-jre@sha256:227118764cccd3c3294617061aaa93a08309c63a395eefa83e6b35032992ea99
+#5 DONE 12.8s
+#5 [1/4] FROM docker.io/library/eclipse-temurin:21-jre@sha256:227118764cccd3c3294617061aaa93a08309c63a395eefa83e6b35032992ea99
+#5 DONE 12.9s
+#6 [2/4] RUN groupadd --system app && useradd --system --gid app --no-create-home app
+#6 DONE 4.3s
+#7 [3/4] WORKDIR /app
+#7 DONE 0.0s
+#8 [4/4] COPY target/ticket-demo-*.jar /app/app.jar
+#8 DONE 1.1s
+#9 naming to docker.io/library/ticket-demo:handover-check-arm done
+#9 DONE 3.8s
+arch=arm64 os=linux size=150225739 user=app

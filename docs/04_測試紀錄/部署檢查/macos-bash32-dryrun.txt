@@ -1,0 +1,106 @@
+# bash 3.2 相容性乾跑（macOS 內建 bash 的版本；以假的 aws、curl 指令執行，不連 AWS）
+# 執行時間：2026-10-22 14:55 +0800；容器映像 bash:3.2
+bash: 3.2.57(1)-release
+===== 第一組：部署、預先擴容、換版、清除（假 aws v1）
+### ./deploy.sh base
+    AllowedCidr 未指定，使用目前的公有 IP：203.0.113.7/32
+    部署 ticket-base …
+    Successfully created/updated stack - ticket-base
+    -> exit 0
+### ./deploy.sh data
+    db.t4g.micro 可用的 PostgreSQL 18 最新小版本：18.3
+    部署 ticket-data …
+    Successfully created/updated stack - ticket-data
+    -> exit 0
+### ./deploy.sh app ImageUri=repo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    部署 ticket-app …
+    Successfully created/updated stack - ticket-app
+    等待 target 健康檢查通過（最多約 10 分鐘）…
+    應用網址：http://127.0.0.1:9
+    GET http://127.0.0.1:9/health → 203.0.113.7
+    儀表板：https://ap-northeast-1.console.aws.amazon.com/cloudwatch/home?region=ap-northeast-1#dashboards/dashboard/ticket-demo
+    -> exit 0
+### ./prescale.sh 2099-01-01T12:00:00Z 2099-01-01T13:00:00Z
+    已排程：2099-01-01T12:00:00Z Min/Desired → 3；2099-01-01T13:00:00Z Min → 1（之後由 target tracking 縮回）
+    ticket-prescale-up	ticket-prescale-down
+    -> exit 0
+### ./update-app.sh sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    部署 ticket-app …
+    Successfully created/updated stack - ticket-app
+    等待 target 健康檢查通過（最多約 10 分鐘）…
+    應用網址：http://127.0.0.1:9
+    GET http://127.0.0.1:9/health → 203.0.113.7
+    儀表板：https://ap-northeast-1.console.aws.amazon.com/cloudwatch/home?region=ap-northeast-1#dashboards/dashboard/ticket-demo
+    instance refresh 已開始：refresh-123
+    06:55:40 Successful 100%
+    換版完成：123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/ticket-demo@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    -> exit 0
+### ./teardown.sh --all --yes
+    已刪除排程動作：ticket-prescale-up	ticket-prescale-down
+    ticket-loadgen 不存在，略過
+    刪除 ticket-app …
+    ticket-app 已刪除
+    刪除 ticket-data …
+    ticket-data 已刪除
+    清空 s3://ticket-base-resultsbucket-abc …
+    刪除 ticket-base …
+    ticket-base 已刪除
+    完成。接著執行 ./scan-leftovers.sh 確認沒有殘留資源。
+    -> exit 0
+    aws cloudformation deploy --stack-name ticket-data --template-file /work/ticket-demo/infra/cloudformation/data.yaml --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --parameter-overrides Experiment=dev EngineVersion=18.3 --tags Project=ticket-demo Experiment=dev
+    aws autoscaling put-scheduled-update-group-action --auto-scaling-group-name ticket-app-AutoScalingGroup-XYZ --scheduled-action-name ticket-prescale-up --start-time 2099-01-01T12:00:00Z --min-size 3 --desired-capacity 3
+    aws autoscaling put-scheduled-update-group-action --auto-scaling-group-name ticket-app-AutoScalingGroup-XYZ --scheduled-action-name ticket-prescale-down --start-time 2099-01-01T13:00:00Z --min-size 1
+===== 第二組：節點移除、重建紀錄與比對（假 aws v2）
+### ./experiment-scale-in.sh graceful
+    2026-10-22T06:55:40Z 實驗開始：graceful，節點 i-0aaa，ASG ticket-app-asg（desired 2、min 1）
+    2026-10-22T06:55:41Z 移除前：ALB 健康 2 台；i-0aaa 狀態 draining
+    2026-10-22T06:55:41Z 已要求 Auto Scaling 終止並把 desired 減 1（縮容，不補新節點）
+    2026-10-22T06:55:41Z desired 1、InService 2、ALB 健康 1；i-0aaa：draining
+    2026-10-22T06:55:41Z desired 1、InService 1、ALB 健康 1；i-0aaa：已不在 target group
+    2026-10-22T06:55:41Z 結束：i-0aaa 已移除，ALB 健康台數等於 desired
+    
+    紀錄：/work/ticket-demo/infra/experiment-records/scale-in-graceful-20261022T065540Z.txt
+    接著確認：k6 的 technical_failures、展示控制台的對帳（應為 0）與事件時間線；下載控制台紀錄一併保存。
+    -> exit 0
+### ./record-deployment.sh mac-a
+    記錄 ticket-base …
+    記錄 ticket-app …
+    已記錄 2 個 stack：/work/ticket-demo/infra/deployment-records/mac-a
+    -> exit 0
+### ./record-deployment.sh mac-b
+    記錄 ticket-base …
+    記錄 ticket-app …
+    已記錄 2 個 stack：/work/ticket-demo/infra/deployment-records/mac-b
+    -> exit 0
+### ./compare-deployments.sh mac-a mac-b
+    [相同] ticket-app
+    [相同] ticket-base
+    結果：兩次部署的範本、參數、資源與輸出鍵都相同，沒有漂移差異
+    -> exit 0
+### ./compare-deployments.sh mac-a mac-b
+    [不同] ticket-app
+        --- mac-a
+        +++ mac-b
+        @@ -4,7 +4,7 @@
+         drift: DETECTION_COMPLETE IN_SYNC
+         ## parameters
+         Experiment	dev
+        -ImageUri	repo@sha256:abc
+        +ImageUri	repo@sha256:def
+         ## resources
+         Repository	AWS::ECR::Repository
+         Vpc	AWS::EC2::VPC
+    [相同] ticket-base
+    結果：有差異，請在報告中說明原因（例如刻意改了參數）
+    -> exit 1
+
+===== 第三組：prescale.sh 改用 BSD date（模擬 macOS：拒絕 date -d，只接受 date -j -f）
+bash: 3.2.57(1)-release
+date -d 會被拒絕：date: illegal option -- d
+### prescale.sh 2099-01-01T12:00:00Z 2099-01-01T13:00:00Z
+    已排程：2099-01-01T12:00:00Z Min/Desired → 3；2099-01-01T13:00:00Z Min → 1（之後由 target tracking 縮回）
+    ticket-prescale-up	ticket-prescale-down
+### prescale.sh 2000-01-01T12:00:00Z 2099-01-01T13:00:00Z
+    錯誤：開始時間必須在未來
+### prescale.sh bad 2099-01-01T13:00:00Z
+    錯誤：看不懂開始時間：bad（格式 2026-11-01T12:00:00Z）

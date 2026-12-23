@@ -1,0 +1,3 @@
+# 映像只需要建好的 jar
+*
+!target/ticket-demo-*.jar

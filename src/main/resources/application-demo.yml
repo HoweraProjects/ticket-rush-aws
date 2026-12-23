@@ -1,0 +1,3 @@
+# 現場展示用（規格書第 9 節）：保留期限縮短，看得到到期釋放。AWS 上以 SPRING_PROFILES_ACTIVE=aws,demo 啟用
+demo:
+  hold-duration: 2m

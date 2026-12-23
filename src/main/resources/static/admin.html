@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>管理｜搶票系統</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <header id="app-header"></header>
+  <main>
+    <h1>管理</h1>
+
+    <section class="card">
+      <h2>建立活動</h2>
+      <form id="event-form">
+        <label>活動名稱 <input name="name" required maxlength="100"></label>
+        <label>場地 <input name="venue" maxlength="100"></label>
+        <div class="row">
+          <label class="spacer">開賣時間 <input name="saleStartAt" type="datetime-local" step="1" required></label>
+          <label class="spacer">販售截止 <input name="saleEndAt" type="datetime-local" step="1" required></label>
+        </div>
+        <div class="row">
+          <button type="button" class="btn btn-quiet btn-small" data-start="0">立即開賣</button>
+          <button type="button" class="btn btn-quiet btn-small" data-start="60">1 分鐘後開賣</button>
+          <button type="button" class="btn btn-quiet btn-small" data-start="300">5 分鐘後開賣</button>
+        </div>
+        <h3>票種</h3>
+        <div id="ticket-rows"></div>
+        <div class="row">
+          <button type="button" class="btn btn-quiet btn-small" id="add-ticket">新增票種</button>
+          <span class="spacer"></span>
+          <button type="submit" class="btn">建立並發布</button>
+        </div>
+      </form>
+      <p id="event-message" hidden></p>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>活動</h2>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-quiet btn-small" id="reload-events">重新整理</button>
+      </div>
+      <div class="table-wrap" id="event-list"></div>
+      <div id="reconciliation"></div>
+    </section>
+
+    <section class="card">
+      <h2>批次建立購票帳號</h2>
+      <form id="users-form" class="inline-fields">
+        <label>帳號前綴 <input name="prefix" value="buyer" pattern="[a-z][a-z0-9_]{0,19}" required></label>
+        <label>數量 <input name="count" type="number" min="1" max="9999" value="100" required></label>
+        <label>共用密碼 <input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+        <button type="submit" class="btn">建立</button>
+      </form>
+      <p id="users-message" hidden></p>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>需退款的付款</h2>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-quiet btn-small" id="reload-refunds">重新整理</button>
+      </div>
+      <div class="table-wrap" id="refunds"></div>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>節點狀態</h2>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-quiet btn-small" id="reload-runtime">重新整理</button>
+      </div>
+      <p class="muted">每次重新整理可能由不同節點回應，可以觀察各節點的許可使用量與售完快取。</p>
+      <div id="runtime"></div>
+    </section>
+
+    <p class="meta">節點：<span id="node-id">-</span></p>
+  </main>
+  <script src="/js/api.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

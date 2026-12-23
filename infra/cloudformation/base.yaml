@@ -1,0 +1,347 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  ticket-base（規格書第 11 節）：VPC、子網路、安全群組、ECR、結果用 S3、CloudWatch Logs 群組，
+  有網域時另建 ACM 憑證。第一次上雲建立，結案才刪除。
+
+Parameters:
+  Experiment:
+    Type: String
+    Default: dev
+    AllowedPattern: "^[A-Za-z0-9._-]{1,64}$"
+    Description: 標在所有資源上的 Experiment 標籤
+  AllowedCidr:
+    Type: String
+    AllowedPattern: "^(\\d{1,3}\\.){3}\\d{1,3}/\\d{1,2}$"
+    Description: >-
+      可連到 ALB 的來源（自己的 IP，例如 203.0.113.10/32）。完成 HTTPS 後才可改為 0.0.0.0/0。
+  DomainName:
+    Type: String
+    Default: ""
+    Description: 有網域時填入（例如 tickets.example.com），會建立 ACM 憑證；沒有網域留空
+  HostedZoneId:
+    Type: String
+    Default: ""
+    Description: 網域在 Route 53 的 hosted zone ID；有填就自動建立 DNS 驗證紀錄，沒填要手動加 CNAME
+
+Rules:
+  PublicOnlyWithHttps:
+    Assertions:
+      - Assert: !Or
+          - !Not [!Equals [!Ref AllowedCidr, 0.0.0.0/0]]
+          - !Not [!Equals [!Ref DomainName, ""]]
+        AssertDescription: 沒有網域（HTTPS）時，AllowedCidr 不可設為 0.0.0.0/0
+
+Conditions:
+  HasDomain: !Not [!Equals [!Ref DomainName, ""]]
+  HasHostedZone: !And
+    - !Condition HasDomain
+    - !Not [!Equals [!Ref HostedZoneId, ""]]
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - { Key: Name, Value: ticket-demo }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - { Key: Name, Value: ticket-demo }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  # 公有子網路：ALB、應用節點與負載生成器。不建 NAT Gateway（省錢），節點以公有 IP 連 ECR、SSM、CloudWatch
+  PublicSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.0.0.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - { Key: Name, Value: ticket-demo-public-1 }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.0.1.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - { Key: Name, Value: ticket-demo-public-2 }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  # 私有子網路：只放 RDS，沒有對外路由
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.0.10.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Tags:
+        - { Key: Name, Value: ticket-demo-private-1 }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.0.11.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      Tags:
+        - { Key: Name, Value: ticket-demo-private-2 }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: ticket-demo-public }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnet1RouteTable:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet1
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnet2RouteTable:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet2
+      RouteTableId: !Ref PublicRouteTable
+
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: ticket-demo-private }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  PrivateSubnet1RouteTable:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet1
+      RouteTableId: !Ref PrivateRouteTable
+
+  PrivateSubnet2RouteTable:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet2
+      RouteTableId: !Ref PrivateRouteTable
+
+  # ALB：80 與 443 只接受 AllowedCidr；負載生成器的公有 IP 由 ticket-loadgen 另外加規則
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ticket-demo ALB
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: !Ref AllowedCidr, Description: HTTP }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: !Ref AllowedCidr, Description: HTTPS }
+      Tags:
+        - { Key: Name, Value: ticket-demo-alb }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  # 應用節點：8080 只接受 ALB；沒有 SSH，維運一律用 SSM Session Manager
+  AppSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ticket-demo app nodes
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          SourceSecurityGroupId: !Ref AlbSecurityGroup
+          Description: from ALB
+      Tags:
+        - { Key: Name, Value: ticket-demo-app }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  DbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ticket-demo RDS
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref AppSecurityGroup
+          Description: from app nodes
+      Tags:
+        - { Key: Name, Value: ticket-demo-db }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  LoadgenSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ticket-demo load generator (no inbound)
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: ticket-demo-loadgen }
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  Repository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: ticket-demo
+      EmptyOnDelete: true
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "keep the last 10 images",
+                "selection": { "tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 10 },
+                "action": { "type": "expire" }
+              }
+            ]
+          }
+      Tags:
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  ResultsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-after-30-days
+            Status: Enabled
+            ExpirationInDays: 30
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+      Tags:
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  # 日誌只保留 7 天，刪除 stack 時一併刪除
+  AppLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: /ticket-demo/app
+      RetentionInDays: 7
+      Tags:
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Condition: HasDomain
+    Properties:
+      DomainName: !Ref DomainName
+      ValidationMethod: DNS
+      DomainValidationOptions: !If
+        - HasHostedZone
+        - - DomainName: !Ref DomainName
+            HostedZoneId: !Ref HostedZoneId
+        - !Ref AWS::NoValue
+      Tags:
+        - { Key: Project, Value: ticket-demo }
+        - { Key: Experiment, Value: !Ref Experiment }
+
+Outputs:
+  VpcId:
+    Value: !Ref Vpc
+    Export: { Name: !Sub "${AWS::StackName}-VpcId" }
+  PublicSubnet1:
+    Value: !Ref PublicSubnet1
+    Export: { Name: !Sub "${AWS::StackName}-PublicSubnet1" }
+  PublicSubnet2:
+    Value: !Ref PublicSubnet2
+    Export: { Name: !Sub "${AWS::StackName}-PublicSubnet2" }
+  PrivateSubnet1:
+    Value: !Ref PrivateSubnet1
+    Export: { Name: !Sub "${AWS::StackName}-PrivateSubnet1" }
+  PrivateSubnet2:
+    Value: !Ref PrivateSubnet2
+    Export: { Name: !Sub "${AWS::StackName}-PrivateSubnet2" }
+  AlbSecurityGroupId:
+    Value: !Ref AlbSecurityGroup
+    Export: { Name: !Sub "${AWS::StackName}-AlbSecurityGroupId" }
+  AppSecurityGroupId:
+    Value: !Ref AppSecurityGroup
+    Export: { Name: !Sub "${AWS::StackName}-AppSecurityGroupId" }
+  DbSecurityGroupId:
+    Value: !Ref DbSecurityGroup
+    Export: { Name: !Sub "${AWS::StackName}-DbSecurityGroupId" }
+  LoadgenSecurityGroupId:
+    Value: !Ref LoadgenSecurityGroup
+    Export: { Name: !Sub "${AWS::StackName}-LoadgenSecurityGroupId" }
+  RepositoryUri:
+    Value: !GetAtt Repository.RepositoryUri
+    Export: { Name: !Sub "${AWS::StackName}-RepositoryUri" }
+  RepositoryName:
+    Value: !Ref Repository
+  ResultsBucketName:
+    Value: !Ref ResultsBucket
+    Export: { Name: !Sub "${AWS::StackName}-ResultsBucketName" }
+  ResultsBucketArn:
+    Value: !GetAtt ResultsBucket.Arn
+    Export: { Name: !Sub "${AWS::StackName}-ResultsBucketArn" }
+  AppLogGroupName:
+    Value: !Ref AppLogGroup
+    Export: { Name: !Sub "${AWS::StackName}-AppLogGroupName" }
+  AppLogGroupArn:
+    Value: !GetAtt AppLogGroup.Arn
+    Export: { Name: !Sub "${AWS::StackName}-AppLogGroupArn" }
+  # 由 deploy.sh 讀出後傳給 ticket-app 的 CertificateArn 參數
+  CertificateArn:
+    Condition: HasDomain
+    Value: !Ref Certificate
+  DomainName:
+    Condition: HasDomain
+    Value: !Ref DomainName
+  HostedZoneId:
+    Condition: HasHostedZone
+    Value: !Ref HostedZoneId

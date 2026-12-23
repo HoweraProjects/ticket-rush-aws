@@ -1,0 +1,11 @@
+2026-12-23T04:17:57Z 實驗開始：abrupt，節點 i-08f83f156c6bcd7ba，ASG ticket-app-AutoScalingGroup-DU4s9dUzgHp0（desired 2、min 1）
+2026-12-23T04:17:58Z 移除前：ALB 健康 2 台；i-08f83f156c6bcd7ba 狀態 healthy
+2026-12-23T04:17:59Z 已直接終止 EC2（不經 Auto Scaling 的移除流程）
+2026-12-23T04:18:06Z desired 2、InService 2、ALB 健康 2；i-08f83f156c6bcd7ba：healthy
+2026-12-23T04:18:31Z desired 2、InService 2、ALB 健康 1；i-08f83f156c6bcd7ba：已不在 target group
+2026-12-23T04:19:15Z desired 2、InService 1、ALB 健康 1；i-08f83f156c6bcd7ba：已不在 target group
+2026-12-23T04:19:21Z desired 2、InService 2、ALB 健康 1；i-08f83f156c6bcd7ba：已不在 target group
+2026-12-23T04:20:30Z desired 1、InService 2、ALB 健康 1；i-08f83f156c6bcd7ba：已不在 target group
+2026-12-23T04:20:30Z 結束：i-08f83f156c6bcd7ba 已移除，ALB 健康台數等於 desired
+
+接著確認：k6 的 technical_failures、展示控制台的對帳（應為 0）與事件時間線；下載控制台紀錄一併保存。

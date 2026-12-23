@@ -1,0 +1,75 @@
+spring:
+  application:
+    name: ticket-demo
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/ticket}
+    username: ${DB_USERNAME:ticket}
+    password: ${DB_PASSWORD:ticket}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 2000
+  flyway:
+    enabled: true
+  session:
+    timeout: 30m
+    jdbc:
+      initialize-schema: never
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: 8080
+  shutdown: graceful
+  tomcat:
+    threads:
+      max: 200
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+
+logging:
+  pattern:
+    level: "%5p [%X{nodeId:-},%X{requestId:-}]"
+
+demo:
+  node-id: ${DEMO_NODE_ID:}
+  app-version: ${APP_VERSION:@project.version@}
+  hold-duration: 10m
+  admin:
+    initial-password: ${ADMIN_INITIAL_PASSWORD:}
+  login:
+    max-failures: 5
+    window: 1m
+    lock-duration: 1m
+  security:
+    bcrypt-strength: 10
+  db:
+    lock-timeout: 2s
+    statement-timeout: 5s
+  reservation:
+    tx-timeout: 5s
+  admission:
+    permits: 8
+    acquire-timeout: 100ms
+    retry-after-seconds: 1
+    per-user-in-flight: 1
+  cache:
+    event-list-ttl: 10s
+    event-detail-ttl: 1s
+    ticket-type-ttl: 10s
+    sold-out-ttl: 2s
+  expiry:
+    enabled: true
+    interval: 5s
+    batch-size: 50
+  webhook:
+    # 本機開發用的預設值；AWS 上一律由 Parameter Store 的 /ticket-demo/webhook-secret 帶入
+    secret: ${DEMO_WEBHOOK_SECRET:local-dev-webhook-secret}
+  # 模擬金流送 webhook 的目標；空的就送到本機自己的埠
+  app-base-url: ${DEMO_APP_BASE_URL:}
+  sim-provider:
+    retry-delays: 2s,5s,10s
+  fault-injection:
+    enabled: false
